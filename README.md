@@ -58,7 +58,7 @@ SelfBalanceMotocycle/
 
 Para instruções detalhadas de instalação da biblioteca **micro-ROS**, gravação no **ESP32-S3 Zero**, inicialização do **micro-ROS Agent** e execução do nó de comando no **Ubuntu 22.04 LTS (ROS 2 Humble)**, consulte o guia específico:
 
-👉 **[Guia de Execução dos Nós ROS 2 e micro-ROS (`ROS-Nodes/README.md`)](ROS-Nodes/README.md)**
+👉 **[Guia de Execução dos Nós ROS 2 e micro-ROS (`ROS-Nodes/README.md`)](ROS-Nodes/readme.md)**
 
 ---
 
