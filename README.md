@@ -65,4 +65,4 @@ Para instruções detalhadas de instalação da biblioteca **micro-ROS**, grava�
 ## 👥 Autores
 
 - **Robson Borges dos Santos** — Universidade Tecnológica Federal do Paraná (UTFPR)
-- **João Alberto Fabro** — Departamento Acadêmico de Informática (DAINF) — UTFPR
+- **Rudinei Kuznier Silva** — Universidade Tecnológica Federal do Paraná (UTFPR)

@@ -66,4 +66,4 @@ For detailed instructions on installing the **micro-ROS** library, flashing the 
 ## 👥 Authors
 
 - **Robson Borges dos Santos** — Federal University of Technology – Paraná (UTFPR)
-- **João Alberto Fabro** — Academic Department of Informatics (DAINF) — UTFPR
+- **Rudinei Kuznier Silva** — Universidade Tecnológica Federal do Paraná (UTFPR)
