@@ -1,0 +1,233 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage[portuguese]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker = {,}}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Desenvolvimento e Controle de uma Motocicleta Robótica Autoequilibrante Baseada em Arquitetura Distribuída ROS 2 e micro-ROS}
+
+\author{\IEEEauthorblockN{Robson Borges dos Santos}
+\IEEEauthorblockA{\textit{Departamento Acadêmico de Eletrônica / Informática} \\
+\textit{Universidade Tecnológica Federal do Paraná (UTFPR)}\\
+Curitiba, Brasil}
+\and
+\IEEEauthorblockN{João Alberto Fabro}
+\IEEEauthorblockA{\textit{Departamento Acadêmico de Informática (DAINF)} \\
+\textit{Universidade Tecnológica Federal do Paraná (UTFPR)}\\
+Curitiba, Brasil}
+}
+
+\maketitle
+
+\begin{abstract}
+Este artigo apresenta o desenvolvimento completo de uma motocicleta robótica de duas rodas equipada com volante de inércia (\textit{reaction wheel}) e controlada por meio de uma arquitetura distribuída baseada em ROS 2 e micro-ROS. O sistema integra um microcontrolador ESP32-S3 Zero embarcado, responsável pela leitura inercial a \SI{1}{\kilo\hertz} e pela execução dos nós de estabilidade e de movimento, a um computador hospedeiro que executa o nó de comando para teleoperação via \textit{joystick} e interface de terminal. Detalham-se as três iterações de modelagem mecânica CAD no Fusion 360, as três revisões da placa de circuito impresso personalizada com conversor \textit{buck} DC-DC, a arquitetura orientada a objetos do \textit{firmware} embarcado e a metodologia de identificação de sistemas e sintonia PID via MATLAB System Identification Toolbox utilizando telemetria serial UART de alta velocidade. Os resultados experimentais validam o cumprimento integral das funcionalidades de teleoperação distribuída e demonstram a capacidade de estabilização ativa da motocicleta durante os ensaios em bancada e pista.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Motocicleta autoequilibrante, volante de inércia, ROS 2, micro-ROS, controle PID, identificação de sistemas, ESP32-S3.
+\end{IEEEkeywords}
+
+\section{Introdução}
+
+Veículos autônomos de duas rodas, como motocicletas e bicicletas robóticas, oferecem vantagens expressivas em eficiência energética, agilidade em espaços reduzidos e manobrabilidade em comparação a plataformas terrestres de quatro rodas. Contudo, a dinâmica lateral intrinsecamente instável desses sistemas configura um desafio clássico de engenharia de controle e mecatrônica, análogo ao problema do pêndulo invertido \cite{b1, b2}. Diferentes estratégias mecânicas são empregadas na literatura para estabilizar plataformas de duas rodas em baixas velocidades ou em repouso, destacando-se o esterçamento do guidão (\textit{steer-into-fall}), o deslocamento de massa transversal e o uso de volantes de inércia (\textit{reaction wheels}) que geram torque de reação pelo princípio da conservação do momento angular \cite{b2, b3}.
+
+Paralelamente aos desafios de estabilização física, a robótica moderna demanda arquiteturas de \textit{software} modulares, escaláveis e capazes de integrar nós computacionais heterogêneos em tempo real. O ecossistema \textit{Robot Operating System 2} (ROS 2), fundamentado no padrão de comunicação \textit{Data Distribution Service} (DDS), consolidou-se como referência para sistemas robóticos distribuídos \cite{b4}. Com a introdução do micro-ROS, tornou-se viável estender o modelo de publicação/subscrição (\textit{pub/sub}) e gerenciamento de ciclo de vida do ROS 2 diretamente para microcontroladores de recursos limitados, eliminando camadas proprietárias de tradução de protocolos \cite{b5}.
+
+Neste contexto, este trabalho documenta o projeto, a construção, o desenvolvimento de \textit{firmware} e a validação experimental de uma motocicleta robótica autoequilibrante equipada com volante de inércia. O sistema adota uma arquitetura distribuída composta por dois nós embarcado em um microcontrolador ESP32-S3 Zero --- dedicados ao controle de estabilidade e à atuação de movimento --- e um nó de comando executado em computador pessoal para teleoperação e supervisão. Adicionalmente, apresenta-se o processo iterativo de prototipagem mecânica e eletrônica, bem como a estratégia de aquisição de dados em malha fechada a \SI{1}{\kilo\hertz} para identificação paramétrica e sintonia de controladores no ambiente MATLAB.
+
+\section{Arquitetura Geral do Sistema}
+
+O sistema robótico foi concebido sob uma topologia distribuída dividida entre o subsistema embarcado na motocicleta e a estação de controle no computador hospedeiro, conforme ilustrado no diagrama de blocos da Fig.~\ref{fig:diagrama_blocos}. A comunicação sem fio entre ambas as extremidades ocorre via rede Wi-Fi utilizando o protocolo XRCE-DDS (\textit{eXtremely Resource Constrained Environments}), intermediado por um \textit{micro-ROS Agent} em execução no computador.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{diagrama_blocos.jpg}}
+\caption{Diagrama de blocos geral do sistema, evidenciando a integração entre o computador hospedeiro (nó de comando), o microcontrolador embarcado (nós de estabilidade e movimento) e os periféricos de hardware.}
+\label{fig:diagrama_blocos}
+\end{figure}
+
+No domínio embarcado, o microcontrolador ESP32-S3 Zero gerencia simultaneamente duas frentes operacionais:
+\begin{enumerate}
+    \item \textbf{Malha de Estabilidade:} Realiza a aquisição contínua da orientação e velocidade angular do chassi por meio de uma unidade de medição inercial (IMU) MPU6050 a uma frequência de amostragem de \SI{1}{\kilo\hertz}, além da leitura de velocidade rotacional do volante de inércia via sensor óptico (\textit{photoswitch}). Com base no erro de inclinação lateral (\textit{roll}), um controlador Proporcional-Integral-Derivativo (PID) calcula o sinal de modulação por largura de pulso (PWM) enviado à ponte H que aciona o motor DC do volante de inércia.
+    \item \textbf{Malha de Movimento e Telemetria Local:} Recebe referências de esterçamento e tração provenientes da rede ROS 2, comandando o servomotor do guidão e a ponte H do motor de tração traseiro. Paralelamente, atualiza um display OLED I2C local e disponibiliza uma interface de depuração serial UART bidirecional.
+\end{enumerate}
+
+\section{Desenvolvimento Mecânico e Eletroeletrônico}
+
+\subsection{Iterações da Estrutura Mecânica}
+
+O projeto estrutural da motocicleta foi desenvolvido integralmente em ambiente CAD utilizando o software Autodesk Fusion 360, passando por três iterações evolutivas até atingir os requisitos de rigidez, alinhamento axial e facilidade de manutenção.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{v1.jpg}}
+\caption{Primeira versão do protótipo mecânico (V1), que apresentou interferências dimensionais nos encaixes e inviabilidade de montagem dos subconjuntos internos.}
+\label{fig:v1}
+\end{figure}
+
+Na primeira iteração (V1, Fig.~\ref{fig:v1}), o chassi foi concebido com paredes estruturais fechadas e tolerâncias restritas. Durante a fabricação e tentativa de integração física, essa versão apresentou severos problemas de encaixe entre as peças cortadas e impossibilidade de montagem interna dos atuadores e da fiação, exigindo uma reestruturação completa da geometria.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{v2.jpg}}
+\caption{Segunda versão do protótipo (V2), caracterizada pela redução de massa estrutural, mas ainda com limitações de alinhamento e fixação no conjunto do volante de inércia.}
+\label{fig:v2}
+\end{figure}
+
+Na segunda iteração (V2, Fig.~\ref{fig:v2}), promoveu-se uma otimização topológica empírica, reduzindo significativamente a quantidade de material do chassi e mantendo apenas as nervuras e treliças submetidas aos maiores esforços mecânicos de torção e flexão. Embora tenha solucionado o acesso interno, o subconjunto do volante de inércia ainda apresentava dificuldades de montagem, alinhamento do eixo e ajustes finos de folga.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{v3.jpg}}
+\caption{Terceira versão do protótipo (V3), apresentando arquitetura modular com conjunto dianteiro, suporte do volante de inércia e motor de tração totalmente desmontáveis.}
+\label{fig:v3}
+\end{figure}
+
+A terceira e definitiva versão (V3, Fig.~\ref{fig:v3}) introduziu o conceito de modularidade mecânica. O conjunto dianteiro de esterçamento tornou-se completamente desmontável, assim como o berço estrutural que sustenta o volante de inércia, seu motor de acionamento e o sensor MPU6050. Adicionalmente, o motor DC responsável pela tração traseira recebeu um suporte mecânico removível, eliminando a necessidade de fixação permanente por adesivo presente nas versões anteriores e facilitando substituições e manutenções em bancada.
+
+\subsection{Componentes Eletroeletrônicos Embarcados}
+
+A disposição física e a identificação de todos os subsistemas eletroeletrônicos integrados ao chassi V3 são apresentadas na Fig.~\ref{fig:partes}, enquanto suas especificações técnicas encontram-se sintetizadas na Tabela~\ref{tab:componentes}.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{partes.jpg}}
+\caption{Identificação dos componentes eletroeletrônicos e mecânicos que compõem a motocicleta robótica.}
+\label{fig:partes}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Especificação dos Componentes Eletroeletrônicos Embarcados}
+\begin{center}
+\begin{tabularx}{\columnwidth}{lX}
+\toprule
+\textbf{Subsistema / Componente} & \textbf{Especificação Técnica e Função} \\
+\midrule
+Microcontrolador (MCU) & ESP32-S3 Zero; processamento dual-core, Wi-Fi integrado e execução dos nós micro-ROS. \\
+Sensor Inercial (IMU) & MPU6050 (acelerômetro e giroscópio de 6 eixos via barramento I2C) operando a \SI{1}{\kilo\hertz}. \\
+Sensor de Velocidade & \textit{Photoswitch} (chave óptica) acoplado ao disco do volante de inércia para leitura de rotação. \\
+Motor do Volante & Motor DC escovado de \SI{24}{\volt}, \SI{30}{\watt}, torque nominal de \SI{400}{\gram\force\cdot\centi\meter}, responsável pelo torque de estabilização. \\
+Motor de Tração & Motor DC de \SI{5}{\volt} acoplado à roda traseira para deslocamento longitudinal. \\
+Atuador de Direção & Micro servomotor SG90 (\SI{9}{\gram}) responsável pelo esterçamento do garfo dianteiro. \\
+Estágio de Potência & Duas pontes H DRV8871 com capacidade de pico de corrente de até \SI{3}{\ampere}, alimentadas diretamente pela bateria. \\
+Fonte de Energia & Bateria LiPo 3S (\SI{11,1}{\volt} nominais / \SI{12,6}{\volt} plena carga), capacidade de \SI{450}{\milli\ampere\hour} e taxa de descarga de 35C. \\
+Regulação de Tensão & Placa de circuito impresso personalizada com conversor \textit{buck} DC-DC ajustado para saída de \SI{5,6}{\volt}. \\
+Interface Homem-Máquina & Display OLED I2C de $128 \times 32$ pixels, chave geral \textit{on/off} e interface serial UART de depuração. \\
+\bottomrule
+\end{tabularx}
+\label{tab:componentes}
+\end{center}
+\end{table}
+
+\subsection{Evolução da Placa de Circuito Impresso (PCI)}
+
+Para interligar o microcontrolador ESP32-S3 Zero, as duas pontes H DRV8871, os barramentos de comunicação I2C (MPU6050 e display OLED), as entradas de sensores e o estágio de regulação de potência, foi projetada uma placa de circuito impresso personalizada (Fig.~\ref{fig:circuito}).
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{circuito.png}}
+\caption{Renderização tridimensional da terceira revisão da placa de circuito impresso (PCI) personalizada com conversor \textit{buck} DC-DC integrado.}
+\label{fig:circuito}
+\end{figure}
+
+O desenvolvimento da PCI exigiu três ciclos de prototipagem:
+\begin{itemize}
+    \item \textbf{Revisão 1:} Na primeira confecção artesanal da placa, ocorreu uma inversão no espelhamento das trilhas durante a transferência térmica, invalidando a pinagem dos componentes de montagem em superfície e passantes.
+    \item \textbf{Revisão 2:} Corrigiu-se o espelhamento da máscara de cobre e ajustou-se o espaçamento entre trilhas de potência e sinal. Entretanto, o circuito empregava um regulador de tensão linear 7805 para alimentar a lógica de \SI{5}{\volt} e o servomotor a partir da bateria LiPo 3S (\SI{12,6}{\volt}). Devido à elevada queda de tensão ($\Delta V \approx \SI{7,6}{\volt}$) sob demanda de corrente dos atuadores, o regulador sofreu dissipação térmica excessiva e sobreaquecimento crítico.
+    \item \textbf{Revisão 3:} Substituiu-se o regulador linear por um módulo conversor chaveado abaixador (\textit{step-down} / \textit{buck}) regulado para converter a tensão da bateria (\SI{12,6}{\volt}) em uma saída estável de \SI{5,6}{\volt} com alta eficiência energética, eliminando o aquecimento e garantindo margem de tensão adequada para o servomotor SG90 e o regulador interno de \SI{3,3}{\volt} do ESP32-S3.
+\end{itemize}
+
+\section{Arquitetura de Software e Firmware}
+
+\subsection{Compilação do micro-ROS para ESP32-S3}
+
+O desenvolvimento do \textit{firmware} embarcado foi conduzido utilizando a Arduino IDE em conjunto com a biblioteca oficial \texttt{micro\_ros\_arduino}. Como o microcontrolador selecionado (ESP32-S3 Zero) baseia-se em uma arquitetura recente (Xtensa LX7 dual-core) cujos binários pré-compilados não estavam disponíveis por padrão na distribuição da biblioteca, realizou-se a recompilação cruzada (\textit{cross-compilation}) completa da pilha micro-ROS a partir do código-fonte, especificando o \textit{target} \texttt{esp32s3} e habilitando o transporte via rede Wi-Fi UDP.
+
+\subsection{Diagrama de Classes e Funcionamento do Firmware}
+
+O \textit{firmware} foi estruturado em C++ seguindo o paradigma de orientação a objetos, encapsulando cada periférico físico, controlador e nó de comunicação em classes dedicadas de baixa acoplagem, conforme representado no diagrama de classes da Fig.~\ref{fig:diagrama_classes}.
+
+\begin{figure*}[htbp]
+\centerline{\includegraphics[width=0.88\textwidth]{diagrama_classes_firmware.png}}
+\caption{Diagrama de classes UML da arquitetura do \textit{firmware} embarcado no ESP32-S3 Zero, ilustrando o padrão \textit{Facade} (\texttt{SelfBalanceMotoManager}), a hierarquia de nós ROS e as abstrações de hardware.}
+\label{fig:diagrama_classes}
+\end{figure*}
+
+A organização funcional das classes opera da seguinte maneira:
+\begin{itemize}
+    \item \textbf{Orquestração Central (\texttt{SelfBalanceMotoManager}):} Atua como fachada (\textit{Facade}) e coordenador principal do sistema em tempo real. No laço principal de execução, gerencia a base de tempo determinística de \SI{1}{\kilo\hertz} (\SI{1000}{\micro\second}), sincronizando a leitura inercial, a atualização da malha PID, o despacho de mensagens micro-ROS, a interpretação de comandos do terminal de depuração e a atualização periódica do display OLED.
+    \item \textbf{Comunicação Distribuída (\texttt{Node}, \texttt{BalanceNode} e \texttt{ControlNode}):} A classe base abstrata \texttt{Node} encapsula o suporte \texttt{rclc}, o executor, a máquina de estados de reconexão automática com o \textit{micro-ROS Agent} e o gerenciamento de \textit{publishers} e \textit{subscribers}. Dela derivam \texttt{BalanceNode} --- responsável por publicar telemetria inercial, velocidade do volante e PWM aplicado, além de subscrever atualizações dinâmicas dos ganhos $K_p$, $K_i$ e $K_d$ --- e \texttt{ControlNode}, que subscreve os comandos de direção e tração provenientes do computador e publica o estado atual dos atuadores de movimento.
+    \item \textbf{Abstração de Sensores e Atuadores:} A classe \texttt{AngleSensor} realiza a comunicação I2C com o MPU6050 a \SI{400}{\kilo\hertz} (\textit{Fast Mode}), aplicando calibração de \textit{offset} em repouso e fusão sensorial por filtro complementar para estimar o ângulo de inclinação lateral ($\theta$) e a velocidade angular ($\dot{\theta}$) livres de deriva estática. A hierarquia de motores parte da classe base \texttt{Motor} (abstração de acionamento PWM bidirecional para as pontes H DRV8871), especializando-se em \texttt{InertialMotor} (que incorpora leitura por interrupção externa do \textit{photoswitch} para cálculo de RPM do volante) e \texttt{MoveMotor} (tração traseira). A classe \texttt{Servo} encapsula o controle por periférico LEDC PWM do ESP32-S3 para o esterçamento do guidão, enquanto \texttt{Display} gerencia a renderização de estado no painel OLED $128 \times 32$.
+    \item \textbf{Controle e Depuração (\texttt{ControlPID} e \texttt{ControllerTerminal}):} A classe \texttt{ControlPID} implementa o algoritmo discreto de controle com termo derivativo calculado diretamente a partir da taxa giroscópica (evitando picos de derivada por variação de referência), zona morta configurável e saturação \textit{anti-windup}. A classe \texttt{ControllerTerminal} implementa um analisador sintático (\textit{parser}) de comandos sobre a porta serial UART a \SI{115200}{bytes/s}, permitindo operar a moto de forma autônoma sem conexão ROS, habilitar ou desabilitar o controle PID em tempo real e exportar pacotes contínuos de telemetria.
+\end{itemize}
+
+\subsection{Nó de Comando no Computador Hospedeiro}
+
+No computador hospedeiro (executando Ubuntu 22.04 LTS com ROS 2 Humble ou macOS com ROS 2 Jazzy Jalisco), opera o pacote \texttt{selfbalance\_command}, implementado em Python sobre a biblioteca cliente \texttt{rclpy}. O nó de comando (\texttt{command\_node.py}) atua como interface central de teleoperação e supervisão, desempenhando quatro funções principais:
+\begin{enumerate}
+    \item \textbf{Leitura e Mapeamento de Joystick:} Subscreve o tópico padrão \texttt{/joy} (gerado pelo pacote \texttt{joy\_node} do ROS 2) e converte os eixos analógicos do controle físico em comandos normalizados no intervalo $[-1,0; 1,0]$, aplicando zonas mortas para evitar comandos espúrios e publicando o vetor resultante no tópico de movimento da motocicleta.
+    \item \textbf{Subscrição e Agregação de Telemetria:} Assina continuamente os tópicos publicados pelos nós embarcados (\texttt{BalanceNode} e \texttt{ControlNode}), armazenando em memória o estado mais recente de inclinação, velocidade angular, rotação do volante, PWM de estabilização, ângulo do guidão e esforço de tração.
+    \item \textbf{Interface Interativa de Terminal:} Executa uma \textit{thread} dedicada de entrada e saída no console que permite ao operador enviar comandos textuais assíncronos sem bloquear o ciclo de comunicação ROS 2. Por meio dessa interface, é possível ajustar em tempo de execução as constantes do controlador PID ($K_p$, $K_i$, $K_d$), comandar diretamente posições de direção e tração, além de filtrar ou ocultar a exibição de tópicos específicos na tela de monitoramento.
+    \item \textbf{Segurança Operacional (\textit{Failsafe}):} Implementa rotinas de parada de emergência via teclado ou botão dedicado do \textit{joystick}, zerando imediatamente os comandos de tração e centralizando o servomotor do guidão em caso de perda de controle.
+\end{enumerate}
+
+\section{Identificação de Sistemas e Sintonia de Controle}
+
+A estabilização lateral de uma motocicleta por meio de volante de inércia exige que o torque gerado pela aceleração angular do disco compense o torque gravitacional resultante do deslocamento do centro de massa em relação à linha de contato dos pneus com o solo \cite{b1, b3}.
+
+Para obter parâmetros de controle adequados sem depender exclusivamente de métodos empíricos de tentativa e erro, empregou-se uma metodologia experimental de identificação de sistemas. Utilizando o modo de captura da interface de depuração serial (\texttt{ControllerTerminal}) operando a uma taxa de transferência de \SI{115200}{bytes/s}, os dados de entrada (sinal de controle PWM aplicado ao motor do volante) e saída (ângulo de inclinação e velocidade angular medidos pelo MPU6050 a \SI{1}{\kilo\hertz}) foram transmitidos via UART e registrados ao longo de janelas temporais de \SI{5}{\second}.
+
+Os conjuntos de dados coletados em bancada foram importados diretamente para o ambiente MATLAB e processados com o auxílio do \textit{System Identification Toolbox}. A partir das respostas temporais de excitação, estimaram-se modelos paramétricos lineares da dinâmica de rolagem da motocicleta, permitindo simular malhas fechadas e calcular ganhos iniciais para o controlador PID. A cada iteração de ensaio físico, novos registros de \SI{5}{\second} eram coletados para refinar o modelo identificado e recalcular os ganhos $K_p$, $K_i$ e $K_d$, reduzindo progressivamente o erro quadrático médio de estabilização.
+
+\section{Resultados Experimentais e Requisitos Atendidos}
+
+\subsection{Funcionalidades Implementadas e Validadas}
+
+Ao término da integração entre a estrutura mecânica V3, a PCI revisão 3, o \textit{firmware} embarcado e o nó de comando ROS 2, todas as funcionalidades especificadas para o sistema foram implementadas e validadas em hardware real:
+\begin{itemize}
+    \item \textbf{Conectividade micro-ROS via Wi-Fi:} Estabelecimento estável de sessão XRCE-DDS entre o ESP32-S3 Zero e o \textit{micro-ROS Agent} no computador hospedeiro, com descoberta automática dos nós embarcados (\texttt{balance\_node} e \texttt{control\_node}) e seus respectivos tópicos.
+    \item \textbf{Aquisição e Publicação de Telemetria Inercial:} Leitura contínua do sensor MPU6050 e do sensor óptico do volante a \SI{1}{\kilo\hertz}, com publicação periódica dos estados nos tópicos ROS 2 e exibição em tempo real no display OLED local.
+    \item \textbf{Atuação Proporcional de Direção e Tração:} Resposta imediata e proporcional do servomotor SG90 e do motor DC traseiro aos comandos normalizados no intervalo $[-1,0; 1,0]$, com saturação automática de segurança para valores excedentes.
+    \item \textbf{Teleoperação Integrada via Joystick:} Controle completo de ponta a ponta da motocicleta (avanço, marcha à ré, esterçamento à esquerda e à direita) por meio de controle \textit{joystick} conectado ao computador hospedeiro, mantendo operação contínua superior a um minuto sem perda de enlace.
+    \item \textbf{Reconfiguração Dinâmica de Parâmetros:} Alteração em tempo de execução das constantes $K_p$, $K_i$ e $K_d$ do controlador de estabilidade diretamente pela interface de terminal do nó de comando, sem necessidade de recompilação ou reinicialização do microcontrolador.
+    \item \textbf{Modo Autônomo de Depuração e Bancada:} Operação completa do sistema via porta serial UART (\texttt{ControllerTerminal}) sem dependência de rede Wi-Fi ou nó ROS, permitindo ativar/desativar a malha PID e exportar telemetria de alta taxa para o MATLAB.
+\end{itemize}
+
+\subsection{Desempenho de Estabilização e Latência de Comunicação}
+
+Nos ensaios dinâmicos de autoequilíbrio, o refinamento iterativo via MATLAB \textit{System Identification Toolbox} proporcionou avanços concretos na resposta do volante de inércia: a motocicleta demonstrou capacidade de rejeitar perturbações iniciais e manter-se equilibrada de forma autônoma por alguns segundos antes da saturação de velocidade do volante. Observou-se que a manutenção do equilíbrio por períodos prolongados demanda um ajuste (\textit{tuning}) ainda mais fino dos ganhos derivativo e integral, bem como a compensação da zona morta mecânica do motor de \SI{24}{\volt} em baixas rotações.
+
+No que tange à teleoperação via rede Wi-Fi, a troca de mensagens entre o nó de comando no computador e o ESP32-S3 operou de forma consistente durante os testes de movimentação. Entretanto, verificou-se a ocorrência esporádica de latência (\textit{delay}) perceptível entre o acionamento de um botão ou eixo no \textit{joystick} e a efetiva execução mecânica pelo atuador da moto. Esse comportamento está associado ao compartilhamento da pilha de rádio Wi-Fi com as tarefas de alta frequência (\SI{1}{\kilo\hertz}) no microcontrolador e às retransmissões inerentes ao transporte UDP em ambientes sem fio congestionados.
+
+\section{Conclusão e Trabalhos Futuros}
+
+O desenvolvimento deste projeto demonstrou a viabilidade técnica e a eficácia arquitetural do uso de ROS 2 e micro-ROS aplicados a sistemas mecatrônicos de dinâmica rápida e instável. A abordagem iterativa adotada tanto na modelagem mecânica no Fusion 360 (evoluindo até o chassi modular V3) quanto no projeto eletrônico da PCI (culminando na versão com conversor chaveado \textit{buck} de alta eficiência) foi determinante para superar limitações práticas de montagem, alinhamento inercial e dissipação térmica.
+
+A arquitetura orientada a objetos do \textit{firmware} no ESP32-S3 Zero permitiu conciliar a execução determinística da malha de controle a \SI{1}{\kilo\hertz} com a comunicação distribuída XRCE-DDS e uma interface serial de depuração a \SI{115200}{bytes/s}. A integração dessa telemetria com o MATLAB \textit{System Identification Toolbox} estabeleceu um fluxo de trabalho rigoroso para sintonia de controladores, possibilitando que o protótipo atingisse os primeiros intervalos de autoequilíbrio autônomo.
+
+Como perspectivas de continuidade e aprimoramento do sistema, propõem-se:
+\begin{enumerate}
+    \item \textbf{Refinamento do Controle de Estabilidade:} Implementar um controlador em cascata --- combinando uma malha interna rápida de controle de velocidade/corrente do volante de inércia com uma malha externa de ângulo de rolagem --- ou um Regulador Linear Quadrático (LQR) para estender o tempo de autoequilíbrio e evitar a saturação do volante.
+    \item \textbf{Otimização de Tempo Real no ESP32-S3:} Fixar a tarefa da malha de controle inercial (\SI{1}{\kilo\hertz}) exclusivamente no núcleo 1 do ESP32-S3 e isolar a pilha de comunicação Wi-Fi/micro-ROS no núcleo 0 por meio do FreeRTOS, mitigando os atrasos esporádicos observados na recepção dos comandos do \textit{joystick}.
+    \item \textbf{Estabilização por Esterçamento em Movimento:} Integrar a ação do servomotor do guidão à malha de estabilidade quando a motocicleta estiver em deslocamento longitudinal, combinando o torque do volante de inércia em baixas velocidades com a dinâmica de esterçamento em velocidades mais elevadas.
+\end{enumerate}
+
+\begin{thebibliography}{00}
+\bibitem{b1} K. J. {\AA}str{\"o}m, R. E. Klein, and A. Lennartsson, ``Bicycle dynamics and control: adapted bicycles for education and research,'' \textit{IEEE Control Systems Magazine}, vol. 25, no. 4, pp. 26--47, Aug. 2005.
+\bibitem{b2} S. I. Han and J. M. Lee, ``Balancing and velocity control of a unicycle robot based on the dynamic model,'' \textit{IEEE Transactions on Industrial Electronics}, vol. 62, no. 1, pp. 405--413, Jan. 2015.
+\bibitem{b3} C. H. Huang, W. J. Wang, and C. H. Chiu, ``Design and implementation of fuzzy control on a two-wheel inverted pendulum,'' \textit{IEEE Transactions on Industrial Electronics}, vol. 58, no. 7, pp. 2988--3001, July 2011.
+\bibitem{b4} S. Macenski, T. Foote, B. Gerkey, C. Lalancette, and W. Woodall, ``Robot Operating System 2: Design, architecture, and uses in the wild,'' \textit{Science Robotics}, vol. 7, no. 66, p. eabm6074, May 2022.
+\bibitem{b5} K. Belsare, A. C. Rodriguez, P. G. Sánchez, J. Hierro, T. Kołcon, R. Lange, I. Lütkebohle, A. Malki, J. M. Losa, F. Melendez, M. M. Rodríguez, A. Nordmann, J. Staschulat, and J. von Hoyningen-Huene, ``Micro-ROS,'' in \textit{Robot Operating System (ROS): The Complete Reference (Volume 7)}, A. Koubaa, Ed. Cham: Springer, 2023, pp. 3--55.
+\bibitem{b6} L. Ljung, \textit{System Identification: Theory for the User}, 2nd ed. Upper Saddle River, NJ: Prentice Hall, 1999.
+\end{thebibliography}
+
+\end{document}

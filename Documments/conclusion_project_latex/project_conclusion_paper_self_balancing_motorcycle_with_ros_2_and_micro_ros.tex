@@ -1,0 +1,229 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage[english]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker = {.}}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{Design and Control of a Self-Balancing Robotic Motorcycle Based on a Distributed ROS 2 and micro-ROS Architecture}
+
+\author{\IEEEauthorblockN{Robson Borges dos Santos}
+\IEEEauthorblockA{\textit{Academic Department of Computer Engineering} \\
+\textit{Federal University of Technology -- Paran\'a (UTFPR)}\\
+Curitiba, Brazil}
+\and
+}
+
+\maketitle
+
+\begin{abstract}
+This paper presents the complete development of a two-wheeled robotic motorcycle equipped with a reaction wheel and controlled through a distributed architecture based on ROS 2 and micro-ROS. The system integrates an onboard ESP32-S3 Zero microcontroller, responsible for inertial sensing at \SI{1}{\kilo\hertz} and executing the stability and motion nodes, with a host computer running the command node for joystick teleoperation and terminal interfacing. Three iterations of CAD mechanical modeling in Fusion 360, three revisions of the custom printed circuit board (PCB) with a DC-DC buck converter, the object-oriented architecture of the embedded firmware, and the system identification and PID tuning methodology using the MATLAB System Identification Toolbox via high-speed UART serial telemetry are detailed. Experimental results validate the full fulfillment of the distributed teleoperation requirements and demonstrate the active stabilization capability of the motorcycle during bench and track tests.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Self-balancing motorcycle, reaction wheel, ROS 2, micro-ROS, PID control, system identification, ESP32-S3.
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Autonomous two-wheeled vehicles, such as robotic motorcycles and bicycles, offer significant advantages in energy efficiency, agility in confined spaces, and maneuverability compared to four-wheeled ground platforms. However, the inherently unstable lateral dynamics of these systems pose a classic control and mechatronics engineering challenge, analogous to the inverted pendulum problem \cite{b1, b2}. Different mechanical strategies are employed in the literature to stabilize two-wheeled platforms at low speeds or at rest, notably handlebar steering (\textit{steer-into-fall}), transverse mass shifting, and reaction wheels that generate reaction torque through the principle of conservation of angular momentum \cite{b2, b3}.
+
+Alongside physical stabilization challenges, modern robotics demands modular, scalable software architectures capable of integrating heterogeneous computational nodes in real time. The Robot Operating System 2 (ROS 2) ecosystem, built upon the Data Distribution Service (DDS) communication standard, has established itself as a benchmark for distributed robotic systems \cite{b4}. With the introduction of micro-ROS, it has become feasible to extend the ROS 2 publish/subscribe (\textit{pub/sub}) model and lifecycle management directly onto resource-constrained microcontrollers, eliminating proprietary protocol translation layers \cite{b5}.
+
+In this context, this work documents the design, construction, firmware development, and experimental validation of a self-balancing robotic motorcycle equipped with a reaction wheel. The system adopts a distributed architecture composed of two nodes embedded in an ESP32-S3 Zero microcontroller---dedicated to stability control and motion actuation---and a command node running on a personal computer for teleoperation and supervision. Additionally, the iterative mechanical and electronic prototyping process is presented, as well as the closed-loop data acquisition strategy at \SI{1}{\kilo\hertz} for parametric identification and controller tuning in the MATLAB environment.
+
+\section{General System Architecture}
+
+The robotic system was conceived under a distributed topology divided between the onboard subsystem on the motorcycle and the control station on the host computer, as illustrated in the block diagram in Fig.~\ref{fig:diagrama_blocos}. Wireless communication between both ends occurs over a Wi-Fi network using the XRCE-DDS (\textit{eXtremely Resource Constrained Environments}) protocol, mediated by a micro-ROS Agent running on the host computer.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{diagrama_blocos.jpg}}
+\caption{General system block diagram, highlighting the integration between the host computer (command node), the embedded microcontroller (stability and motion nodes), and the hardware peripherals.}
+\label{fig:diagrama_blocos}
+\end{figure}
+
+In the embedded domain, the ESP32-S3 Zero microcontroller simultaneously manages two operational fronts:
+\begin{enumerate}
+    \item \textbf{Stability Loop:} Performs continuous acquisition of chassis orientation and angular velocity via an MPU6050 inertial measurement unit (IMU) at a sampling frequency of \SI{1}{\kilo\hertz}, alongside reaction wheel rotational speed measurement via an optical sensor (photoswitch). Based on the lateral roll angle error, a Proportional-Integral-Derivative (PID) controller computes the pulse-width modulation (PWM) signal sent to the H-bridge driving the reaction wheel DC motor.
+    \item \textbf{Motion Loop and Local Telemetry:} Receives steering and traction references from the ROS 2 network, commanding the handlebar servomotor and the rear traction motor H-bridge. Concurrently, it updates a local I2C OLED display and provides a bidirectional UART serial debugging interface.
+\end{enumerate}
+
+\section{Mechanical and Electronic Development}
+
+\subsection{Mechanical Structure Iterations}
+
+The structural design of the motorcycle was developed entirely in a CAD environment using Autodesk Fusion 360, undergoing three evolutionary iterations until meeting the requirements for rigidity, axial alignment, and ease of maintenance.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{v1.jpg}}
+\caption{First version of the mechanical prototype (V1), which exhibited dimensional interferences in the joints and assembly infeasibility for internal subassemblies.}
+\label{fig:v1}
+\end{figure}
+
+In the first iteration (V1, Fig.~\ref{fig:v1}), the chassis was conceived with closed structural walls and tight tolerances. During fabrication and physical integration attempts, this version suffered from severe fitting issues between cut parts and the impossibility of internally assembling the actuators and wiring, requiring a complete geometric redesign.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{v2.jpg}}
+\caption{Second version of the mechanical prototype (V2), characterized by structural mass reduction, though still presenting alignment and mounting limitations in the reaction wheel assembly.}
+\label{fig:v2}
+\end{figure}
+
+In the second iteration (V2, Fig.~\ref{fig:v2}), an empirical topological optimization was carried out, significantly reducing the chassis material mass while retaining only the ribs and trusses subjected to the highest torsional and bending loads. Although it resolved internal access, the reaction wheel subassembly still posed difficulties regarding assembly, shaft alignment, and fine clearance adjustments.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{v3.jpg}}
+\caption{Third version of the mechanical prototype (V3), featuring a modular architecture with a fully detachable front assembly, reaction wheel cradle, and traction motor mount.}
+\label{fig:v3}
+\end{figure}
+
+The third and final version (V3, Fig.~\ref{fig:v3}) introduced the concept of mechanical modularity. The front steering assembly became completely detachable, as did the structural cradle supporting the reaction wheel, its drive motor, and the MPU6050 sensor. Additionally, the DC motor responsible for rear traction received a removable mechanical mount, eliminating the need for permanent adhesive bonding present in earlier versions and facilitating bench replacements and maintenance.
+
+\subsection{Onboard Electronic Components}
+
+The physical layout and identification of all electronic subsystems integrated into the V3 chassis are shown in Fig.~\ref{fig:partes}, while their technical specifications are summarized in Table~\ref{tab:componentes}.
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=\columnwidth]{partes.jpg}}
+\caption{Identification of the electronic and mechanical components comprising the robotic motorcycle.}
+\label{fig:partes}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Specification of Onboard Electronic Components}
+\begin{center}
+\begin{tabularx}{\columnwidth}{lX}
+\toprule
+\textbf{Subsystem / Component} & \textbf{Technical Specification and Function} \\
+\midrule
+Microcontroller (MCU) & ESP32-S3 Zero; dual-core processing, integrated Wi-Fi, and execution of micro-ROS nodes. \\
+Inertial Sensor (IMU) & MPU6050 (6-axis accelerometer and gyroscope over I2C bus) operating at \SI{1}{\kilo\hertz}. \\
+Speed Sensor & Optical switch (photoswitch) coupled to the reaction wheel disc for rotational speed measurement. \\
+Reaction Wheel Motor & Brushed DC motor rated at \SI{24}{\volt}, \SI{30}{\watt}, nominal torque of \SI{400}{\gram\force\cdot\centi\meter}, providing stabilization torque. \\
+Traction Motor & \SI{5}{\volt} DC motor coupled to the rear wheel for longitudinal propulsion. \\
+Steering Actuator & SG90 micro servomotor (\SI{9}{\gram}) responsible for steering the front fork. \\
+Power Stage & Two DRV8871 H-bridges with up to \SI{3}{\ampere} peak current capability, powered directly by the battery. \\
+Power Source & 3S LiPo battery (\SI{11.1}{\volt} nominal / \SI{12.6}{\volt} full charge), \SI{450}{\milli\ampere\hour} capacity, and 35C discharge rate. \\
+Voltage Regulation & Custom printed circuit board with a DC-DC buck converter adjusted to a \SI{5.6}{\volt} output. \\
+Human-Machine Interface & $128 \times 32$ pixel I2C OLED display, main on/off power switch, and UART serial debugging interface. \\
+\bottomrule
+\end{tabularx}
+\label{tab:componentes}
+\end{center}
+\end{table}
+
+\subsection{Printed Circuit Board (PCB) Evolution}
+
+To interconnect the ESP32-S3 Zero microcontroller, the two DRV8871 H-bridges, the I2C communication buses (MPU6050 and OLED display), the sensor inputs, and the power regulation stage, a custom printed circuit board was designed (Fig.~\ref{fig:circuito}).
+
+\begin{figure}[htbp]
+\centerline{\includegraphics[width=0.9\columnwidth]{circuito.png}}
+\caption{Three-dimensional rendering of the third revision of the custom printed circuit board (PCB) with an integrated DC-DC buck converter.}
+\label{fig:circuito}
+\end{figure}
+
+The PCB development required three prototyping cycles:
+\begin{itemize}
+    \item \textbf{Revision 1:} During the first in-house fabrication of the board, a mirroring inversion of the copper traces occurred during thermal transfer, invalidating the pinout of both surface-mount and through-hole components.
+    \item \textbf{Revision 2:} The copper mask mirroring was corrected and the clearance between power and signal traces was adjusted. However, the circuit used a 7805 linear voltage regulator to supply the \SI{5}{\volt} logic and the servomotor from the 3S LiPo battery (\SI{12.6}{\volt}). Due to the large voltage drop ($\Delta V \approx \SI{7.6}{\volt}$) under actuator current demand, the regulator suffered excessive power dissipation and critical overheating.
+    \item \textbf{Revision 3:} The linear regulator was replaced by a switched step-down (buck) converter module tuned to convert the battery voltage (\SI{12.6}{\volt}) into a stable \SI{5.6}{\volt} output with high energy efficiency, eliminating overheating and ensuring adequate voltage headroom for both the SG90 servomotor and the internal \SI{3.3}{\volt} regulator of the ESP32-S3.
+\end{itemize}
+
+\section{Software and Firmware Architecture}
+
+\subsection{Cross-Compilation of micro-ROS for ESP32-S3}
+
+The embedded firmware development was carried out using the Arduino IDE alongside the official \texttt{micro\_ros\_arduino} library. Since the selected microcontroller (ESP32-S3 Zero) is based on a recent architecture (dual-core Xtensa LX7) whose precompiled binaries were not included by default in the library distribution, a full cross-compilation of the micro-ROS stack was performed from source, targeting \texttt{esp32s3} and enabling Wi-Fi UDP transport.
+
+\subsection{Class Diagram and Firmware Operation}
+
+The firmware was structured in C++ following the object-oriented paradigm, encapsulating each physical peripheral, controller, and communication node into dedicated low-coupling classes, as depicted in the class diagram in Fig.~\ref{fig:diagrama_classes}.
+
+\begin{figure*}[htbp]
+\centerline{\includegraphics[width=0.88\textwidth]{diagrama_classes_firmware.png}}
+\caption{UML class diagram of the embedded firmware architecture on the ESP32-S3 Zero, illustrating the Facade pattern (\texttt{SelfBalanceMotoManager}), the ROS node hierarchy, and the hardware abstractions.}
+\label{fig:diagrama_classes}
+\end{figure*}
+
+The functional organization of the classes operates as follows:
+\begin{itemize}
+    \item \textbf{Central Orchestration (\texttt{SelfBalanceMotoManager}):} Acts as a Facade and primary real-time system coordinator. Within its execution loops, it manages the deterministic \SI{1}{\kilo\hertz} (\SI{1000}{\micro\second}) time base, synchronizing inertial sensing, PID loop updates, micro-ROS message dispatching, debugging terminal command parsing, and periodic OLED display updates.
+    \item \textbf{Distributed Communication (\texttt{Node}, \texttt{BalanceNode}, and \texttt{ControlNode}):} The abstract base class \texttt{Node} encapsulates \texttt{rclc} support, the executor, an automatic reconnection state machine with the micro-ROS Agent, and publisher/subscriber management. Derived from it are \texttt{BalanceNode}---responsible for publishing inertial telemetry, reaction wheel speed, and applied PWM, as well as subscribing to dynamic updates of the $K_p$, $K_i$, and $K_d$ gains---and \texttt{ControlNode}, which subscribes to steering and traction commands sent from the computer and publishes the current state of the motion actuators.
+    \item \textbf{Sensor and Actuator Abstraction:} The \texttt{AngleSensor} class handles I2C communication with the MPU6050 at \SI{400}{\kilo\hertz} (Fast Mode), applying rest-state offset calibration and sensor fusion via a complementary filter to estimate the roll inclination angle ($\theta$) and angular rate ($\dot{\theta}$) free of static drift. The motor hierarchy stems from the base class \texttt{Motor} (bidirectional PWM drive abstraction for the DRV8871 H-bridges), specializing into \texttt{InertialMotor} (which incorporates hardware pulse counting of the photoswitch for reaction wheel RPM measurement) and \texttt{MoveMotor} (rear traction). The \texttt{Servo} class encapsulates ESP32-S3 LEDC PWM peripheral control for handlebar steering, whereas \texttt{Display} manages state rendering on the $128 \times 32$ OLED panel.
+    \item \textbf{Control and Debugging (\texttt{ControlPID} and \texttt{ControllerTerminal}):} The \texttt{ControlPID} class implements the discrete control algorithm with the derivative term computed directly from the gyroscope angular rate (avoiding derivative kick on setpoint changes), configurable deadband, and anti-windup saturation. The \texttt{ControllerTerminal} class implements a command parser over the UART serial port, allowing the motorcycle to be operated standalone without a ROS connection, enabling or disabling the PID controller in real time, and streaming high-rate telemetry packets.
+\end{itemize}
+
+\subsection{Command Node on the Host Computer}
+
+On the host computer (running Ubuntu 22.04 LTS with ROS 2 Humble or macOS with ROS 2 Jazzy Jalisco), the \texttt{selfbalance\_command} package operates, implemented in Python over the \texttt{rclpy} client library. The command node (\texttt{command\_node.py}) serves as the central teleoperation and supervision interface, performing four primary functions:
+\begin{enumerate}
+    \item \textbf{Joystick Reading and Mapping:} Reads the physical gamepad directly via the Linux input subsystem (\texttt{evdev}) in a dedicated thread with automatic reconnection, converting the analog stick axes into normalized commands within the $[-1.0, 1.0]$ range with deadzone filtering and publishing the resulting command vector to the motorcycle motion topic.
+    \item \textbf{Telemetry Subscription and Aggregation:} Continuously subscribes to the topics published by the embedded nodes (\texttt{BalanceNode} and \texttt{ControlNode}), displaying real-time values of inclination angle, angular rate, reaction wheel speed, stabilization PWM, handlebar angle, and traction effort.
+    \item \textbf{Interactive Terminal Interface:} Runs a dedicated console input/output thread that allows the operator to issue asynchronous text commands without blocking the ROS 2 communication spin cycle. Through this interface, it is possible to tune the PID constants ($K_p$, $K_i$, $K_d$) at runtime, directly command steering and traction positions, and filter or hide specific telemetry topics on the monitoring console.
+    \item \textbf{Operational Safety (Failsafe):} Implements emergency stop routines via keyboard commands or dedicated joystick buttons, immediately zeroing traction commands and centering the steering servomotor upon shutdown or communication loss.
+\end{enumerate}
+
+\section{System Identification and Control Tuning}
+
+Lateral stabilization of a motorcycle via a reaction wheel requires the torque generated by the angular acceleration of the disc to counteract the gravitational torque resulting from the displacement of the center of mass relative to the tire-ground contact line \cite{b1, b3}.
+
+To obtain suitable control parameters without relying exclusively on empirical trial-and-error methods, an experimental system identification methodology was employed. Using the streaming capture mode of the serial debugging interface (\texttt{ControllerTerminal}), input data (the PWM control signal applied to the reaction wheel motor) and output data (the inclination angle and angular velocity measured by the MPU6050 at \SI{1}{\kilo\hertz}) were transmitted via UART and logged over \SI{5}{\second} time windows.
+
+The datasets collected on the test bench were imported directly into the MATLAB environment and processed using the System Identification Toolbox. From the time-domain excitation responses, linear parametric models of the motorcycle roll dynamics were estimated, enabling closed-loop simulation and calculation of initial gains for the PID controller. At each physical testing iteration, new \SI{5}{\second} datasets were recorded to refine the identified model and recompute the $K_p$, $K_i$, and $K_d$ gains, progressively reducing the root-mean-square stabilization error.
+
+\section{Experimental Results and Met Requirements}
+
+\subsection{Implemented and Validated Functionalities}
+
+Upon completion of the integration between the V3 mechanical structure, PCB revision 3, embedded firmware, and the ROS 2 command node, all specified system functionalities were implemented and validated on physical hardware:
+\begin{itemize}
+    \item \textbf{Wi-Fi micro-ROS Connectivity:} Stable XRCE-DDS session establishment between the ESP32-S3 Zero and the micro-ROS Agent on the host computer, with automatic discovery of the embedded nodes (\texttt{balance\_node} and \texttt{control\_node}) and their respective topics.
+    \item \textbf{Inertial Telemetry Acquisition and Publishing:} Continuous reading of the MPU6050 sensor and the reaction wheel optical encoder at \SI{1}{\kilo\hertz}, with periodic state publishing over ROS 2 topics and real-time display on the local OLED screen.
+    \item \textbf{Proportional Steering and Traction Actuation:} Immediate and proportional response of the SG90 servomotor and rear DC traction motor to normalized commands within the $[-1.0, 1.0]$ interval, with automatic safety saturation for out-of-range values.
+    \item \textbf{Integrated Joystick Teleoperation:} Full end-to-end control of the motorcycle (forward drive, reverse, left and right steering) via a joystick connected to the host computer, sustaining continuous operation for over one minute without link drop.
+    \item \textbf{Dynamic Parameter Reconfiguration:} Runtime modification of the $K_p$, $K_i$, and $K_d$ constants of the stability controller directly from the command node terminal interface, without requiring recompilation or microcontroller reboot.
+    \item \textbf{Standalone Bench Debugging Mode:} Full system operation via the UART serial port (\texttt{ControllerTerminal}) without depending on a Wi-Fi network or ROS node, allowing the PID loop to be toggled on/off and high-rate telemetry to be exported to MATLAB.
+\end{itemize}
+
+\subsection{Stabilization Performance and Communication Latency}
+
+In dynamic self-balancing trials, iterative refinement via the MATLAB System Identification Toolbox yielded tangible improvements in reaction wheel response: the motorcycle demonstrated the ability to reject initial disturbances and remain autonomously balanced for several seconds prior to reaction wheel speed saturation. It was observed that sustaining equilibrium over extended periods requires even finer tuning of the derivative and integral gains, as well as deadband compensation for the \SI{24}{\volt} motor at low rotational speeds.
+
+Regarding Wi-Fi teleoperation, message exchange between the command node on the host computer and the ESP32-S3 operated consistently throughout motion tests. Nevertheless, sporadic perceptible latency was observed between pressing a button or moving a joystick axis and the actual mechanical actuation on the motorcycle. This behavior is associated with sharing the Wi-Fi radio stack with high-frequency (\SI{1}{\kilo\hertz}) tasks on the microcontroller and packet retransmissions inherent to UDP transport in congested wireless environments.
+
+\section{Conclusion and Future Work}
+
+The development of this project demonstrated the technical feasibility and architectural effectiveness of applying ROS 2 and micro-ROS to mechatronic systems with fast, unstable dynamics. The iterative approach adopted in both CAD mechanical modeling in Fusion 360 (evolving into the modular V3 chassis) and PCB electronic design (culminating in the version with a high-efficiency buck switching converter) proved decisive in overcoming practical constraints of assembly, inertial alignment, and thermal dissipation.
+
+The object-oriented firmware architecture on the ESP32-S3 Zero successfully reconciled deterministic \SI{1}{\kilo\hertz} control loop execution with distributed XRCE-DDS communication and a high-speed serial debugging interface. Integrating this telemetry with the MATLAB System Identification Toolbox established a rigorous workflow for controller tuning, enabling the prototype to achieve its first intervals of autonomous self-balancing.
+
+As perspectives for future work and system enhancement, the following improvements are proposed:
+\begin{enumerate}
+    \item \textbf{Stability Control Refinement:} Implement a cascade controller---combining a fast inner speed/current control loop for the reaction wheel with an outer roll-angle loop---or a Linear Quadratic Regulator (LQR) to extend self-balancing duration and prevent flywheel saturation.
+    \item \textbf{Real-Time Task Isolation on the ESP32-S3:} Further optimize FreeRTOS task scheduling and Wi-Fi power-saving settings to eliminate sporadic packet queuing delays in the micro-ROS UDP transport layer during simultaneous high-rate telemetry and joystick control.
+    \item \textbf{Steer-Assisted Stabilization in Motion:} Integrate handlebar servomotor actuation into the stability control loop when the motorcycle is moving longitudinally, combining reaction wheel torque at low speeds with steer-into-fall dynamics at higher speeds.
+\end{enumerate}
+
+\begin{thebibliography}{00}
+\bibitem{b1} K. J. {\AA}str{\"o}m, R. E. Klein, and A. Lennartsson, ``Bicycle dynamics and control: adapted bicycles for education and research,'' \textit{IEEE Control Systems Magazine}, vol. 25, no. 4, pp. 26--47, Aug. 2005.
+\bibitem{b2} S. I. Han and J. M. Lee, ``Balancing and velocity control of a unicycle robot based on the dynamic model,'' \textit{IEEE Transactions on Industrial Electronics}, vol. 62, no. 1, pp. 405--413, Jan. 2015.
+\bibitem{b3} C. H. Huang, W. J. Wang, and C. H. Chiu, ``Design and implementation of fuzzy control on a two-wheel inverted pendulum,'' \textit{IEEE Transactions on Industrial Electronics}, vol. 58, no. 7, pp. 2988--3001, July 2011.
+\bibitem{b4} S. Macenski, T. Foote, B. Gerkey, C. Lalancette, and W. Woodall, ``Robot Operating System 2: Design, architecture, and uses in the wild,'' \textit{Science Robotics}, vol. 7, no. 66, p. eabm6074, May 2022.
+\bibitem{b5} K. Belsare, A. C. Rodriguez, P. G. S\'anchez, J. Hierro, T. Ko\l{}con, R. Lange, I. L\"utkebohle, A. Malki, J. M. Losa, F. Melendez, M. M. Rodr\'iguez, A. Nordmann, J. Staschulat, and J. von Hoyningen-Huene, ``Micro-ROS,'' in \textit{Robot Operating System (ROS): The Complete Reference (Volume 7)}, A. Koubaa, Ed. Cham: Springer, 2023, pp. 3--55.
+\bibitem{b6} L. Ljung, \textit{System Identification: Theory for the User}, 2nd ed. Upper Saddle River, NJ: Prentice Hall, 1999.
+\end{thebibliography}
+
+\end{document}
